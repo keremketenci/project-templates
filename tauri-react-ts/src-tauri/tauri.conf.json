@@ -14,7 +14,9 @@
       {
         "title": "tauri-react-ts",
         "width": 800,
-        "height": 600
+        "height": 600,
+        "minWidth": 480,
+        "minHeight": 360
       }
     ],
     "security": {
@@ -30,6 +32,11 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "category": "Utility",
+    "publisher": "Kerem Ketenci",
+    "copyright": "Copyright © 2026 Kerem Ketenci",
+    "shortDescription": "A Tauri App",
+    "longDescription": "A Tauri App"
   }
 }

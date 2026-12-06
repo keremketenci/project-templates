@@ -9,5 +9,10 @@
     "light": "Light",
     "dark": "Dark",
     "system": "System"
+  },
+  "crash": {
+    "title": "Something went wrong",
+    "text": "Part of the window crashed. Reloading usually fixes it.",
+    "reload": "Reload"
   }
 }

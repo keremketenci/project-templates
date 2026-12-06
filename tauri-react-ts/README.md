@@ -11,8 +11,13 @@ Targets Linux, Windows, macOS, Android and iOS from a single codebase.
 - i18next with English and Turkish (language is detected from the device on first launch)
 - Settings panel opened from a gear icon in the top right
 - Settings persisted in `localStorage` (single `app-settings` key)
+- Crash screen (`ErrorBoundary`): a UI error shows the message and a reload button
+  instead of an empty window
 - Responsive and touch-friendly layout with safe-area support for phones
-- Empty main area (`<main>` in `src/App.tsx`) for each app to fill in
+- Minimum window size and installer metadata (publisher, copyright, descriptions)
+- GitHub Actions workflow that builds the desktop installers into a draft release
+- Empty main area (`<main>` in `src/App.tsx`) and an empty Rust command list
+  (`src-tauri/src/lib.rs`) for each app to fill in
 
 ## Project layout
 
@@ -20,11 +25,23 @@ Targets Linux, Windows, macOS, Android and iOS from a single codebase.
 - `src/components/`, `src/lib/`, `src/settings/`, `src/i18n/` hold our own code
 - `src/i18n/locales/` holds translation files (keep keys identical in every language)
 - `src-tauri/` is the Rust side; `src-tauri/gen/android/` is the generated Android project
+- `.github/workflows/release.yml` builds the installers (only runs once the app is its own repository)
 
-## One-time machine setup (CachyOS / Arch)
+## One-time machine setup
 
-- Tauri system dependencies: see https://v2.tauri.app/start/prerequisites/
-- Rust via `rustup`, plus the Android targets:
+- Tauri's system dependencies for your OS: https://v2.tauri.app/start/prerequisites/
+  (Linux: WebKitGTK and build tools; Windows: Microsoft C++ Build Tools and WebView2;
+  macOS: Xcode Command Line Tools)
+- Rust via `rustup`, Node.js with npm
+- Linux on Wayland: WebKitGTK may crash without this workaround (fish shell):
+
+```fish
+set -Ux WEBKIT_DISABLE_DMABUF_RENDERER 1
+```
+
+### Android (CachyOS / Arch)
+
+- The Android targets for Rust:
 
 ```bash
 rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
@@ -38,12 +55,6 @@ rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-andro
 set -Ux JAVA_HOME /opt/android-studio/jbr
 set -Ux ANDROID_HOME $HOME/Android/Sdk
 set -Ux NDK_HOME $HOME/Android/Sdk/ndk/<ndk-version>
-```
-
-- Wayland and WebKitGTK crash workaround:
-
-```fish
-set -Ux WEBKIT_DISABLE_DMABUF_RENDERER 1
 ```
 
 - Firewall: let the phone reach the dev server (UFW, adjust your subnet):
@@ -64,15 +75,28 @@ rsync -a --exclude .git --exclude node_modules --exclude dist \
   --exclude src-tauri/gen/android/.gradle ./tauri-react-ts/ ./my-app/
 ```
 
+On Windows (PowerShell):
+
+```powershell
+robocopy .\tauri-react-ts .\my-app /E /XD .git node_modules dist target build .gradle
+```
+
 2. Rename the app in all of these places:
    - `package.json`: `name`
    - `index.html`: `<title>`
    - `src-tauri/tauri.conf.json`: `productName`, `identifier`, window `title`
    - `src-tauri/Cargo.toml`: package `name` and `[lib]` `name`
    - `src-tauri/src/main.rs`: the `<lib name>::run()` call must match the `[lib]` name
-3. The `identifier` becomes the Android package name. Use `com.yourname.appname`:
-   all lowercase, no hyphens, not ending in `.app`.
-4. Regenerate the Android project so the new identifier is used:
+   - `.github/workflows/release.yml`: `releaseName` (and `releaseBody` if needed)
+3. Describe the app in:
+   - `src-tauri/tauri.conf.json`: `bundle` `category`, `shortDescription`, `longDescription`
+     (`category` is one of Tauri's app categories, for example `Utility` or `DeveloperTool`)
+   - `src-tauri/Cargo.toml`: `description`
+   - Adjust the window size and `minWidth` / `minHeight` in `tauri.conf.json` if the app needs more room
+4. The `identifier` becomes the Android package name and the app data folder name.
+   Use `com.yourname.appname`: all lowercase, no hyphens, not ending in `.app`.
+5. Regenerate the Android project so the new identifier is used
+   (or delete `src-tauri/gen/android` for a desktop-only app):
 
 ```bash
 rm -r src-tauri/gen/android
@@ -80,23 +104,40 @@ npm install
 npm run tauri android init
 ```
 
-5. Replace the app icon: `npm run tauri icon path/to/icon.png`
-6. Put the app's UI inside `<main>` in `src/App.tsx` and add its texts to both locale files.
+6. Replace the app icon: `npm run tauri icon path/to/icon.png`
+7. Put the app's UI inside `<main>` in `src/App.tsx` and add its texts to both locale files.
+8. Register the app's Rust commands in `generate_handler![...]` in `src-tauri/src/lib.rs`.
+   Keep Tauri permissions in `src-tauri/capabilities/default.json` to what the app needs.
 
 ## Development
 
 ```bash
+npm install
 npm run tauri dev            # desktop
 npm run tauri android dev    # Android phone over USB (same Wi-Fi as the PC, see firewall note)
+npm run build                # type-check and build the frontend
+
+cd src-tauri
+cargo test                   # Rust unit tests
+cargo clippy --all-targets
 ```
 
 If the phone shows a connection error, open `http://<pc-ip>:1420` in the phone browser to test the network path.
+
+## Releasing
+
+1. Set the same version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`
+   (run a build afterwards so `package-lock.json` and `Cargo.lock` follow).
+2. Commit, then push a tag such as `v0.2.0`. The release workflow builds the installers
+   for Windows, macOS and Linux and attaches them to a draft release.
+3. Check the draft on GitHub and publish it.
 
 ## Known notes
 
 - `npm audit` reports high severity warnings coming from the shadcn CLI dependency chain.
   They affect development tooling only and are not bundled into the app.
-- shadcn/ui is based on Base UI here, so component APIs differ from the Radix versions.
+- shadcn/ui is based on Base UI here, so component APIs differ from the Radix versions
+  (for example `render={...}` instead of `asChild`, menu labels must sit inside a group).
   Check the generated files in `src/shadcn/ui/` before using a new component.
 - `src/shadcn/ui/sheet.tsx` is edited by hand: the close button position includes
   `env(safe-area-inset-*)` so it stays below the status bar on phones.

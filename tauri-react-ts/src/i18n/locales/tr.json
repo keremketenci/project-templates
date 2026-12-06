@@ -9,5 +9,10 @@
     "light": "Açık",
     "dark": "Koyu",
     "system": "Sistem"
+  },
+  "crash": {
+    "title": "Bir şeyler ters gitti",
+    "text": "Pencerenin bir kısmı çöktü. Yeniden yüklemek genelde düzeltir.",
+    "reload": "Yeniden yükle"
   }
 }
