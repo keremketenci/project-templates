@@ -10,6 +10,26 @@
     "dark": "Koyu",
     "system": "Sistem"
   },
+  "appUpdate": {
+    "title": "Güncellemeler",
+    "version": "Sürüm {{version}}",
+    "portable": "taşınabilir",
+    "portableData": "Ayarlar ve veriler programın yanında saklanıyor: {{dir}}",
+    "atStart": "Açılışta yeni sürümü kontrol et",
+    "privacy": "Sadece uygulamanın GitHub sürümlerindeki sürüm dosyasını okur. Hiçbir şey gönderilmez.",
+    "checkNow": "Şimdi kontrol et",
+    "upToDate": "En yeni sürümü kullanıyorsun.",
+    "found": "{{version}} sürümü mevcut.",
+    "available": "{{app}} {{version}} çıktı (sendeki: {{current}}).",
+    "notes": "Yenilikler",
+    "install": "Kur ve yeniden başlat",
+    "download": "İndir",
+    "installing": "Kuruluyor…",
+    "downloading": "İndiriliyor… %{{percent}}",
+    "later": "Sonra",
+    "checkFailed": "Güncellemeler kontrol edilemedi: internet bağlantısı yok ya da en yeni sürümde güncelleme bilgisi bulunmuyor.",
+    "installFailed": "Güncelleme kurulamadı. Tekrar dene ya da sürüm sayfasından indir."
+  },
   "crash": {
     "title": "Bir şeyler ters gitti",
     "text": "Pencerenin bir kısmı çöktü. Yeniden yüklemek genelde düzeltir.",

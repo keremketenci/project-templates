@@ -4,6 +4,8 @@ export type Language = "en" | "tr";
 export interface Settings {
   theme: Theme;
   language: Language;
+  /** Look for a new app version on GitHub at start. */
+  checkUpdates: boolean;
 }
 
 export const THEMES: Theme[] = ["light", "dark", "system"];
@@ -23,7 +25,7 @@ function detectLanguage(): Language {
 }
 
 function getDefaultSettings(): Settings {
-  return { theme: "system", language: detectLanguage() };
+  return { theme: "system", language: detectLanguage(), checkUpdates: true };
 }
 
 export function loadSettings(): Settings {
@@ -40,6 +42,7 @@ export function loadSettings(): Settings {
       language: LANGUAGES.includes(parsed.language as Language)
         ? (parsed.language as Language)
         : defaults.language,
+      checkUpdates: parsed.checkUpdates !== false,
     };
   } catch {
     return defaults;

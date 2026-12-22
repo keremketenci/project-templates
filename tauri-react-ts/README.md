@@ -16,6 +16,9 @@ Targets Linux, Windows, macOS, Android and iOS from a single codebase.
 - Responsive and touch-friendly layout with safe-area support for phones
 - Minimum window size and installer metadata (publisher, copyright, descriptions)
 - GitHub Actions workflow that builds the desktop installers into a draft release
+- In-app updates from the GitHub releases (desktop, signed): a banner when a new version is out
+  and an update section in the settings panel. Off until set up, see [In-app updates](#in-app-updates)
+- Portable Windows zip next to the installers, see [Portable build](#portable-build)
 - Empty main area (`<main>` in `src/App.tsx`) and an empty Rust command list
   (`src-tauri/src/lib.rs`) for each app to fill in
 
@@ -25,6 +28,7 @@ Targets Linux, Windows, macOS, Android and iOS from a single codebase.
 - `src/components/`, `src/lib/`, `src/settings/`, `src/i18n/` hold our own code
 - `src/i18n/locales/` holds translation files (keep keys identical in every language)
 - `src-tauri/` is the Rust side; `src-tauri/gen/android/` is the generated Android project
+- `packaging/portable.txt` goes into the portable Windows zip
 - `.github/workflows/release.yml` builds the installers (only runs once the app is its own repository)
 
 ## One-time machine setup
@@ -88,6 +92,7 @@ robocopy .\tauri-react-ts .\my-app /E /XD .git node_modules dist target build .g
    - `src-tauri/Cargo.toml`: package `name` and `[lib]` `name`
    - `src-tauri/src/main.rs`: the `<lib name>::run()` call must match the `[lib]` name
    - `.github/workflows/release.yml`: `releaseName` (and `releaseBody` if needed)
+   - `src-tauri/tauri.conf.json`: the repository in the `plugins.updater` endpoint
 3. Describe the app in:
    - `src-tauri/tauri.conf.json`: `bundle` `category`, `shortDescription`, `longDescription`
      (`category` is one of Tauri's app categories, for example `Utility` or `DeveloperTool`)
@@ -107,7 +112,10 @@ npm run tauri android init
 6. Replace the app icon: `npm run tauri icon path/to/icon.png`
 7. Put the app's UI inside `<main>` in `src/App.tsx` and add its texts to both locale files.
 8. Register the app's Rust commands in `generate_handler![...]` in `src-tauri/src/lib.rs`.
-   Keep Tauri permissions in `src-tauri/capabilities/default.json` to what the app needs.
+   Keep Tauri permissions in `src-tauri/capabilities/default.json` to what the app needs
+   (`desktop.json` next to it holds the ones that do not exist on phones).
+9. Set up [in-app updates](#in-app-updates) before the first release: the release workflow
+   fails without the signing key.
 
 ## Development
 
@@ -124,13 +132,52 @@ cargo clippy --all-targets
 
 If the phone shows a connection error, open `http://<pc-ip>:1420` in the phone browser to test the network path.
 
+## In-app updates
+
+The app looks at `latest.json` of the newest GitHub release at start (can be turned off in the
+settings, never in `tauri dev`) and installs a new version after a click. Windows, macOS and
+AppImage copies update themselves; the portable zip and `.deb` / `.rpm` get a link to the release
+page. Phones have no in-app updates. While `pubkey` in `tauri.conf.json` is empty, nothing is checked and the
+update UI is hidden.
+
+Set up once per app (the repository must be public, otherwise the app cannot read its releases):
+
+1. Make a signing key, a separate one for each app, and keep it outside the repository. Press Enter twice for no password:
+
+```bash
+npx tauri signer generate -w "$HOME/.tauri/my-app.key"
+```
+
+2. Put the content of `my-app.key.pub` into `plugins.updater.pubkey` in
+   `src-tauri/tauri.conf.json` and the app's repository into the endpoint next to it.
+3. On GitHub, under Settings > Secrets and variables > Actions, add the content of `my-app.key`
+   as the secret `TAURI_SIGNING_PRIVATE_KEY` (and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if it has
+   a password).
+4. Back up the private key. Without it, installed copies can no longer update: a new key means
+   that everyone has to download the app by hand once.
+
+For an app without in-app updates, leave `pubkey` empty and remove
+`--config src-tauri/tauri.release.conf.json` from the release workflow.
+
+The code is in `src/components/AppUpdate.tsx` (check, install, banner), `UpdateSettings` in
+`src/components/SettingsPanel.tsx` and `src-tauri/src/update.rs`.
+
+## Portable build
+
+The release workflow also uploads `<app>_<version>_x64-portable.zip`: the exe and `portable.txt`.
+While that file sits next to the exe, `src-tauri/src/portable.rs` moves every app folder of
+`app.path()` and the webview's data (`localStorage`) into `data` next to it. Store files below
+`app.path().app_data_dir()` and they are portable without extra code. The PC needs WebView2, which
+Windows 11 has. On Linux the `.AppImage` runs without installing, but uses the normal data folder.
+
 ## Releasing
 
 1. Set the same version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`
    (run a build afterwards so `package-lock.json` and `Cargo.lock` follow).
 2. Commit, then push a tag such as `v0.2.0`. The release workflow builds the installers
-   for Windows, macOS and Linux and attaches them to a draft release.
-3. Check the draft on GitHub and publish it.
+   for Windows, macOS and Linux and the portable zip and attaches them to a draft release.
+3. Check the draft on GitHub and publish it. Installed copies only see the update once it is
+   published: drafts and pre-releases do not count as the latest release.
 
 ## Known notes
 
