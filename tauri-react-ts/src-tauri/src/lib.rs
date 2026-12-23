@@ -1,10 +1,15 @@
 mod portable;
+#[cfg(windows)]
+mod portable_update;
 mod update;
 
 use tauri::utils::config::AppDirectoriesOverride;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(windows)]
+    portable_update::clean_up();
+
     let mut context = tauri::generate_context!();
     // Moves everything below `app.path().app_*_dir()` and the webview's data (localStorage)
     if let Some(dir) = portable::data_dir() {
@@ -22,7 +27,15 @@ pub fn run() {
     builder
         // Register the app's Rust commands here, for example `config::get_config`.
         // Learn more at https://v2.tauri.app/develop/calling-rust/
-        .invoke_handler(tauri::generate_handler![update::update_info])
+        .invoke_handler(tauri::generate_handler![
+            update::update_info,
+            #[cfg(windows)]
+            portable_update::portable_update_problem,
+            #[cfg(windows)]
+            portable_update::download_portable_update,
+            #[cfg(windows)]
+            portable_update::install_portable_update
+        ])
         .run(context)
         .expect("error while running tauri application");
 }

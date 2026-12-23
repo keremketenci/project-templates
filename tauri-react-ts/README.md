@@ -18,7 +18,8 @@ Targets Linux, Windows, macOS, Android and iOS from a single codebase.
 - GitHub Actions workflow that builds the desktop installers into a draft release
 - In-app updates from the GitHub releases (desktop, signed): a banner when a new version is out
   and an update section in the settings panel. Off until set up, see [In-app updates](#in-app-updates)
-- Portable Windows zip next to the installers, see [Portable build](#portable-build)
+- Portable Windows zip next to the installers that updates itself too, see
+  [Portable build](#portable-build)
 - Empty main area (`<main>` in `src/App.tsx`) and an empty Rust command list
   (`src-tauri/src/lib.rs`) for each app to fill in
 
@@ -135,9 +136,9 @@ If the phone shows a connection error, open `http://<pc-ip>:1420` in the phone b
 ## In-app updates
 
 The app looks at `latest.json` of the newest GitHub release at start (can be turned off in the
-settings, never in `tauri dev`) and installs a new version after a click. Windows, macOS and
-AppImage copies update themselves; the portable zip and `.deb` / `.rpm` get a link to the release
-page. Phones have no in-app updates. While `pubkey` in `tauri.conf.json` is empty, nothing is checked and the
+settings, never in `tauri dev`) and installs a new version after a click. Windows (installed and
+[portable](#portable-build)), macOS and AppImage copies update themselves; `.deb` / `.rpm` get a
+link to the release page. Phones have no in-app updates. While `pubkey` in `tauri.conf.json` is empty, nothing is checked and the
 update UI is hidden.
 
 Set up once per app (the repository must be public, otherwise the app cannot read its releases):
@@ -156,11 +157,13 @@ npx tauri signer generate -w "$HOME/.tauri/my-app.key"
 4. Back up the private key. Without it, installed copies can no longer update: a new key means
    that everyone has to download the app by hand once.
 
-For an app without in-app updates, leave `pubkey` empty and remove
-`--config src-tauri/tauri.release.conf.json` from the release workflow.
+For an app without in-app updates, leave `pubkey` empty and remove these from the release
+workflow: `--config src-tauri/tauri.release.conf.json`, the signing of the portable zip and the
+job `portable-update`.
 
 The code is in `src/components/AppUpdate.tsx` (check, install, banner), `UpdateSettings` in
-`src/components/SettingsPanel.tsx` and `src-tauri/src/update.rs`.
+`src/components/SettingsPanel.tsx`, `src-tauri/src/update.rs` and, for the portable build,
+`src-tauri/src/portable_update.rs`.
 
 ## Portable build
 
@@ -170,14 +173,27 @@ While that file sits next to the exe, `src-tauri/src/portable.rs` moves every ap
 `app.path().app_data_dir()` and they are portable without extra code. The PC needs WebView2, which
 Windows 11 has. On Linux the `.AppImage` runs without installing, but uses the normal data folder.
 
+The updater plugin would run setup.exe, which installs a second copy, so the portable build
+replaces its exe itself (`src-tauri/src/portable_update.rs`):
+
+- The release workflow signs the zip and adds it to `latest.json` as `windows-x86_64-portable`.
+  The plugin downloads it and checks the signature, which must also be made for that version.
+- Only then the new exe is written next to the running one, the running one is renamed to
+  `<app>-update.old`, and the new one gets its name, also if the user renamed it. If a step fails,
+  the old exe is put back. The next start deletes the old one. Other files are not touched, so a
+  file that the app needs next to its exe does not arrive with an update.
+- In a folder that is not writable, or when a release has no portable entry, the app says so and
+  shows a link to the release page.
+
 ## Releasing
 
 1. Set the same version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`
    (run a build afterwards so `package-lock.json` and `Cargo.lock` follow).
 2. Commit, then push a tag such as `v0.2.0`. The release workflow builds the installers
    for Windows, macOS and Linux and the portable zip and attaches them to a draft release.
-3. Check the draft on GitHub and publish it. Installed copies only see the update once it is
-   published: drafts and pre-releases do not count as the latest release.
+   If a job fails, use "Re-run failed jobs": all files go into the same release.
+3. When every job is done, check the draft on GitHub and publish it. Installed copies only see
+   the update once it is published: drafts and pre-releases do not count as the latest release.
 
 ## Known notes
 
