@@ -1,5 +1,5 @@
 // Real test of the portable update on Windows, see README.md:
-//   node portable-update-test.mjs <app folder> <work folder> [--skip-build] [--only <name>]
+//   node portable-update-test.mjs <app folder> <work folder> [--skip-build] [--only <name>] [--published]
 // Builds an old and a new version with a throwaway key and a local server, runs the old one in
 // temporary folders, clicks "Install and restart" in its window and looks at what is on disk.
 import { execFileSync, spawn } from "node:child_process";
@@ -16,7 +16,10 @@ const crate = fs.readFileSync(path.join(app, "src-tauri/Cargo.toml"), "utf8").ma
 const locale = (name) => JSON.parse(fs.readFileSync(path.join(app, `src/i18n/locales/${name}.json`), "utf8")).appUpdate;
 const texts = [locale("en"), locale("tr")];
 const isScriptRunner = crate === "script-runner";
-const work = path.join(path.resolve(workArg), crate);
+// Real key and address instead of the local server: updates to the newest published release
+const published = options.includes("--published");
+const work = path.join(path.resolve(workArg), crate, published ? "published" : "");
+const target = path.join(path.resolve(workArg), crate, "target");
 fs.mkdirSync(work, { recursive: true });
 
 const OLD = "0.0.1";
@@ -36,37 +39,42 @@ const run = (command, args, env = {}) =>
   execFileSync(command, args, { cwd: app, env: { ...process.env, ...env }, stdio: "pipe", shell: command === "npx" });
 
 function build() {
-  for (const key of ["test", "other"]) {
+  for (const key of published ? [] : ["test", "other"]) {
     if (!fs.existsSync(path.join(work, `${key}.key`))) {
       run("npx", ["tauri", "signer", "generate", "--ci", "-w", `"${path.join(work, `${key}.key`)}"`]);
     }
   }
-  for (const [name, version] of [["old", OLD], ["new", NEW]]) {
+  for (const [name, version] of published ? [["old", OLD]] : [["old", OLD], ["new", NEW]]) {
     const config = {
       version,
       identifier: IDENTIFIER, // an installed copy keeps its data folder below this name
       app: { windows: conf.app.windows.map((window) => ({ ...window, focus: false })) },
       plugins: {
         updater: {
-          pubkey: fs.readFileSync(path.join(work, "test.key.pub"), "utf8").trim(),
+          pubkey: published ? "" : fs.readFileSync(path.join(work, "test.key.pub"), "utf8").trim(),
           endpoints: [`http://127.0.0.1:${port}${LATEST_JSON}`],
           dangerousInsecureTransportProtocol: true,
         },
       },
     };
+    if (published) {
+      delete config.identifier;
+      delete config.plugins;
+    }
     // The window is the same in both versions
     if (name === "new") config.build = { beforeBuildCommand: "" };
     const file = path.join(work, `${name}.json`);
     fs.writeFileSync(file, JSON.stringify(config));
     run("npx", ["tauri", "build", "--no-bundle", "--config", `"${file}"`, "--", "-j", "8"], {
-      CARGO_TARGET_DIR: path.join(work, "target"),
+      CARGO_TARGET_DIR: target,
       // Same code, only built faster
       CARGO_PROFILE_RELEASE_LTO: "false",
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16",
       CARGO_PROFILE_RELEASE_OPT_LEVEL: "1",
     });
-    fs.copyFileSync(path.join(work, "target/release", `${crate}.exe`), path.join(work, `${name}.exe`));
+    fs.copyFileSync(path.join(target, "release", `${crate}.exe`), path.join(work, `${name}.exe`));
   }
+  if (published) return;
 
   // Packed like in the release workflow
   const folder = path.join(work, "zip");
@@ -83,6 +91,16 @@ function build() {
     std::fs::write(std::env::var("UPDATE_TEST_LOG").unwrap(), args.join(" ")).unwrap();
 }`);
   run("rustc", ["-o", path.join(work, "setup.exe"), source]);
+}
+
+/** Takes the exe out of the portable zip of the published release, to compare with it. */
+function downloadPublished() {
+  const folder = path.join(work, "release");
+  fs.rmSync(folder, { recursive: true, force: true });
+  run("gh", ["release", "download", `v${NEW}`, "--pattern", "*-portable.zip", "--dir", folder]);
+  const zip = path.join(folder, fs.readdirSync(folder)[0]);
+  run("pwsh", ["-NoProfile", "-Command", `Expand-Archive -LiteralPath '${zip}' -DestinationPath '${folder}'`]);
+  fs.copyFileSync(path.join(folder, `${conf.productName}.exe`), path.join(work, "new.exe"));
 }
 
 /** Signature of a file, made for a version. */
@@ -271,7 +289,7 @@ const offered = () => waitFor("banner", () => shows("available", { version: NEW,
 
 /** The new version runs under the name of the old exe and everything else is as before. */
 async function assertUpdated(copy, oldProgram) {
-  check((await Promise.race([oldProgram.closed, sleep(20000)])) === 0, "old version did not close normally");
+  check((await Promise.race([oldProgram.closed, sleep(published ? 120000 : 20000)])) === 0, "old version did not close normally");
   await waitFor("new version", async () => (await version()) === NEW);
   check(isNew(copy.exe), "the exe is not the new version");
   await waitFor("old exe deleted", () => !fs.existsSync(leftover(copy)));
@@ -474,14 +492,19 @@ if (isScriptRunner) {
 // ---------------------------------------------------------------- main
 
 if (!options.includes("--skip-build")) {
-  console.log(`${crate}: building ${OLD} and ${NEW}`);
+  console.log(`${crate}: building ${published ? OLD : `${OLD} and ${NEW}`}`);
   build();
 }
+if (published) {
+  downloadPublished();
+  for (const name of Object.keys(scenarios).slice(2)) delete scenarios[name];
+} else {
+  signatures.otherKey = sign("new.zip", NEW, "other");
+  signatures.otherVersion = sign("new.zip", OLD);
+  signatures.right = sign("new.zip", NEW);
+  signatures.setup = sign("setup.exe", NEW);
+}
 check(!isNew(path.join(work, "old.exe")), "both versions are the same file");
-signatures.otherKey = sign("new.zip", NEW, "other");
-signatures.otherVersion = sign("new.zip", OLD);
-signatures.right = sign("new.zip", NEW);
-signatures.setup = sign("setup.exe", NEW);
 const failed = [];
 await new Promise((resolve) => server.listen(port, "127.0.0.1", resolve));
 await stopAll();

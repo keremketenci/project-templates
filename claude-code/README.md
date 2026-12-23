@@ -17,6 +17,9 @@ nothing here is needed to run or build an app.
   builds are only written into the work folder, never into the app's folder. `--skip-build` uses
   the builds that are already there, `--only "<name>"` runs one scenario. Test programs open their
   windows for a moment.
+
+  After a release is published, `--published` tries it for real: a copy with version 0.0.1, but
+  with the app's own key and address, must update itself to the published release.
 - `release-check.mjs`: looks at a release before it is published: only one for the version, all
   expected platforms in `latest.json`, and every signature made with the app's own key for this
   version. Downloads the update files into the work folder.
